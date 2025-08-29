@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hangman Game</title>
+  <style>
+    :root { --bg:#000; --card:#111; --accent:#eee; --muted:gray; }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:var(--bg);
+      color:var(--accent);
+      font-family:Inter, system-ui, Arial, sans-serif;
+      padding:24px;
+    }
+    .wrap{
+      width:100%;
+      max-width:900px;
+      text-align:center;
+    }
+    h1{letter-spacing:2px; font-weight:600; margin:6px 0 10px}
+    .card{
+      background:transparent;
+      padding:20px;
+    }
+    #question{color:#cfcfcf; margin:8px 0 20px;}
+    .word{
+      font-size:32px;
+      letter-spacing:12px;
+      margin:18px 0;
+      min-height:44px;
+    }
+    .letters{
+      display:flex;
+      flex-wrap:wrap;
+      justify-content:center;
+      gap:10px;
+      margin:12px 0 20px;
+    }
+    .letters button{
+      width:44px;
+      height:44px;
+      border-radius:8px;
+      border:0;
+      background:#f5f5f5;
+      color:#111;
+      font-weight:700;
+      cursor:pointer;
+      box-shadow:0 3px 0 rgba(0,0,0,0.15);
+      transition:transform .08s;
+    }
+    .letters button:active{ transform:translateY(1px) }
+    .letters button[disabled]{ opacity:.35; cursor:not-allowed; box-shadow:none; filter:grayscale(.6) }
+    #controls{ margin-top:12px }
+    #lives{ margin:8px 0 }
+    #message{ margin:10px 0; font-size:20px }
+    #status{ color:var(--muted); font-size:13px; margin-top:6px }
+    .small{ font-size:13px; color:var(--muted) }
+    #restart{
+      margin-left:10px;
+      padding:8px 12px;
+      border-radius:8px;
+      border:0;
+      background:#2b8cff;
+      color:white;
+      cursor:pointer;
+    }
+    @media (max-width:520px){
+      .letters button{ width:36px; height:36px; font-size:14px }
+      .word{ font-size:22px; letter-spacing:6px }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>HANGMAN GAME</h1>
+      <p id="question">Loading question…</p>
+
+      <div id="wordDisplay" class="word">_ _ _ _ _</div>
+
+      <div id="letters" class="letters" aria-label="Alphabet"></div>
+
+      <div id="controls">
+        <span id="lives">You have 10 lives</span>
+        <button id="restart">Restart</button>
+      </div>
+
+      <div id="message"></div>
+      <div id="status" class="small"></div>
+    </div>
+  </div>
+
+  <script>
+  (function(){
+    const API_URL = "http://codeapi.net.cws18.my-hosting-panel.com/hangman.php";
+    const FALLBACK = [
+      { Question:"Where is the head office of Code Quotient ?", Answer:"Mohali" },
+      { Question:"What is the Capital of Himachal Pradesh ?", Answer:"Shimla" },
+      { Question:"Name the programming language that powers the web?", Answer:"JavaScript" }
+    ];
+
+    // UI refs
+    const qEl = document.getElementById('question');
+    const wordEl = document.getElementById('wordDisplay');
+    const lettersEl = document.getElementById('letters');
+    const livesEl = document.getElementById('lives');
+    const msgEl = document.getElementById('message');
+    const statusEl = document.getElementById('status');
+    const restartBtn = document.getElementById('restart');
+
+    let answer = "";
+    let display = [];
+    let lives = 10;
+
+    // Helpers
+    const isLetter = ch => /[A-Z]/.test(ch);
+    function pickRandom(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+    function updateWordUI(){ wordEl.textContent = display.join(' '); }
+    function updateLivesUI(){ livesEl.textContent = `You have ${lives} lives`; }
+    function setMessage(m, color){ msgEl.textContent = m; if (color) msgEl.style.color = color; else msgEl.style.color = ''; }
+
+    async function loadQuestions(){
+      try{
+        const res = await fetch(API_URL, { cache: 'no-store' });
+        if(!res.ok) throw new Error("Network response not ok: " + res.status);
+        const data = await res.json();
+        if(!Array.isArray(data) || data.length===0) throw new Error("Bad JSON structure");
+        statusEl.textContent = "Questions loaded from API.";
+        return data;
+      }catch(err){
+        console.warn("API fetch failed:", err);
+        statusEl.textContent = "Could not reach API — using local questions (check console for details).";
+        return FALLBACK;
+      }
+    }
+
+    function prepareDisplayFor(answerText){
+      // Reveal non-letters (spaces, punctuation), underscore for letters
+      return Array.from(answerText).map(ch => isLetter(ch) ? '_' : ch);
+    }
+
+    function createAlphabetButtons(){
+      lettersEl.innerHTML = "";
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = letter;
+        btn.addEventListener('click', () => onGuess(letter, btn));
+        lettersEl.appendChild(btn);
+      });
+    }
+
+    function onGuess(letter, buttonEl){
+      if(buttonEl.disabled) return;
+      buttonEl.disabled = true;
+      let found = false;
+      for(let i=0;i<answer.length;i++){
+        if(answer[i] === letter){
+          display[i] = letter;
+          found = true;
+        }
+      }
+      if(found){
+        updateWordUI();
+        // Win when no underscores remain
+        if(!display.includes('_')){
+          setMessage("🎉 You have won!", "lime");
+          disableAllButtons();
+        }
+      } else {
+        lives--;
+        updateLivesUI();
+        if(lives <= 0){
+          setMessage(`💀 Game Over! The word was "${answer}".`, "tomato");
+          revealAnswer();
+          disableAllButtons();
+        }
+      }
+    }
+
+    function disableAllButtons(){
+      lettersEl.querySelectorAll('button').forEach(b => b.disabled = true);
+    }
+
+    function revealAnswer(){
+      // reveal the full answer into display
+      display = Array.from(answer);
+      updateWordUI();
+    }
+
+    async function startGame(){
+      setMessage("");
+      statusEl.textContent = "Loading question…";
+      lives = 10;
+      updateLivesUI();
+
+      // fetch or fallback:
+      const questions = await loadQuestions();
+      const chosen = pickRandom(questions);
+      // keep original spacing and punctuation but uppercase for comparisons
+      answer = (String(chosen.Answer || chosen.answer || "")).trim().toUpperCase();
+      if(!answer){
+        // fallback to a safe default
+        answer = "MOHALI";
+      }
+      qEl.textContent = chosen.Question || chosen.question || "Guess the word";
+
+      // prepare display and UI
+      display = prepareDisplayFor(answer);
+      createAlphabetButtons();
+      updateWordUI();
+      setMessage("");
+    }
+
+    restartBtn.addEventListener('click', startGame);
+
+    // start on load
+    startGame();
+
+    // Debug helper: expose for console
+    window._hangman = {
+      revealAnswer, startGame, answer
+    };
+  })();
+  </script>
+</body>
+</html>
